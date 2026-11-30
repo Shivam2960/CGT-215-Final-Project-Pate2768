@@ -1,0 +1,1 @@
+CGT 215 Final Project Code. A Space Invaders game where you move a laser cannon with the arrow keys and press the spacebar to shoot at a formation of aliens. Includes Easy, Normal, and Hard difficulty settings.
