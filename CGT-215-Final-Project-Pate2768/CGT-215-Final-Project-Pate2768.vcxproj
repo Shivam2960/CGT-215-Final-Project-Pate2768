@@ -144,6 +144,23 @@
     <ClCompile Include="CGT-215-Final-Project-Pate2768.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="images\alien_explosion.png" />
+    <None Include="images\cannon.png" />
+    <None Include="images\cannon_explosion_a.png" />
+    <None Include="images\cannon_explosion_b.png" />
+    <None Include="images\large_alien_a.png" />
+    <None Include="images\large_alien_b.png" />
+    <None Include="images\medium_alien_a.png" />
+    <None Include="images\medium_alien_b.png" />
+    <None Include="images\plunger_a.png" />
+    <None Include="images\plunger_b.png" />
+    <None Include="images\rolling_a.png" />
+    <None Include="images\rolling_b.png" />
+    <None Include="images\small_alien_a.png" />
+    <None Include="images\small_alien_b.png" />
+    <None Include="images\squiggly_a.png" />
+    <None Include="images\squiggly_b.png" />
+    <None Include="images\ufo.png" />
     <None Include="LiberationSans-Regular.ttf" />
     <None Include="sounds\explosion.wav" />
     <None Include="sounds\extra_life.wav" />
