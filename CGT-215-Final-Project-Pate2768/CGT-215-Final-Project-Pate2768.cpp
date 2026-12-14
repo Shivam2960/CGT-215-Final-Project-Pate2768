@@ -12,6 +12,7 @@
 #include <SFPhysics.h>
 #include <iostream>
 #include <string>
+#include <vector>
 #include <cmath>
 
 using namespace std;
@@ -60,6 +61,137 @@ const string SHIELD_SHAPE[SHIELD_ROWS] = {
     "XX.......XX",
 };
 const int MAX_BLOCKS = NUM_SHIELDS * SHIELD_ROWS * SHIELD_COLS;
+
+// ------------------------------------------------------------
+// Pixel art. Each 'X' is one pixel, drawn as a PIXEL x PIXEL square.
+// Aliens, bombs and the exploding cannon have two frames (A and B)
+// that they switch between to look animated.
+// ------------------------------------------------------------
+const float PIXEL = 3;
+
+const vector<string> SMALL_ALIEN_A = {   // top row, 30 points
+    "X......X",
+    ".X....X.",
+    ".XXXXXX.",
+    "XX.XX.XX",
+    "XXXXXXXX",
+    ".X.XX.X.",
+    "X......X",
+    ".X....X.",
+};
+const vector<string> SMALL_ALIEN_B = {
+    "..X..X..",
+    "..X..X..",
+    ".XXXXXX.",
+    "XX.XX.XX",
+    "XXXXXXXX",
+    ".X.XX.X.",
+    ".X....X.",
+    "X......X",
+};
+
+const vector<string> MEDIUM_ALIEN_A = {   // middle two rows, 20 points
+    "..XX...XX..",
+    "...XX.XX...",
+    ".XXXXXXXXX.",
+    "XX..XXX..XX",
+    "XXXXXXXXXXX",
+    ".XXX...XXX.",
+    ".X.X...X.X.",
+    "X.........X",
+};
+const vector<string> MEDIUM_ALIEN_B = {
+    "..XX...XX..",
+    "...XX.XX...",
+    ".XXXXXXXXX.",
+    "XX..XXX..XX",
+    "XXXXXXXXXXX",
+    ".XXX...XXX.",
+    "..X.X.X.X..",
+    "..X.....X..",
+};
+
+const vector<string> LARGE_ALIEN_A = {   // bottom two rows, 10 points
+    "..XXXXXXXX..",
+    ".XXXXXXXXXX.",
+    "XX.XX..XX.XX",
+    "XXXXXXXXXXXX",
+    "XXX.XXXX.XXX",
+    ".XXX....XXX.",
+    "X.X.X..X.X.X",
+    "X..........X",
+};
+const vector<string> LARGE_ALIEN_B = {
+    "..XXXXXXXX..",
+    ".XXXXXXXXXX.",
+    "XX.XX..XX.XX",
+    "XXXXXXXXXXXX",
+    "XXX.XXXX.XXX",
+    ".XXX....XXX.",
+    ".X.X.XX.X.X.",
+    "..X......X..",
+};
+
+const vector<string> ALIEN_EXPLOSION = {
+    "...X..X..X...",
+    "X...X...X...X",
+    ".X.........X.",
+    "..X.......X..",
+    ".X.........X.",
+    "X...X...X...X",
+    "...X..X..X...",
+};
+
+const vector<string> CANNON = {
+    "......X......",
+    ".....XXX.....",
+    "....XXXXX....",
+    "..XXXXXXXXX..",
+    ".XXXXXXXXXXX.",
+    "XXXXXXXXXXXXX",
+    "XXXXXXXXXXXXX",
+    "X.X.X.X.X.X.X",
+};
+
+const vector<string> CANNON_EXPLOSION_A = {
+    "....X...X....",
+    ".X....X....X.",
+    "...X.....X...",
+    "..XX.XXX.XX..",
+    ".XXXXXXXXXXX.",
+    "XXXXXXXXXXXXX",
+    "XXX.XXXXX.XXX",
+    "X.X.X.X.X.X.X",
+};
+const vector<string> CANNON_EXPLOSION_B = {
+    "X.....X.....X",
+    "..X.......X..",
+    "....X.X.X....",
+    ".X..XXXXX..X.",
+    "..XXXXXXXXX..",
+    ".XXXXXXXXXXX.",
+    "XXXXXXXXXXXXX",
+    "XX.X.X.X.X.XX",
+};
+
+const vector<string> UFO_ART = {
+    "......XXXX......",
+    "....XXXXXXXX....",
+    "..XXXXXXXXXXXX..",
+    ".X.XX.XX.XX.XX.X",
+    "XXXXXXXXXXXXXXXX",
+    ".XXXXXXXXXXXXXX.",
+    "...XX..XX..XX...",
+};
+
+// Bombs: rolling (a line with a spinning notch), plunger (a shaft with
+// a crossbar) and squiggly (a zigzag)
+const vector<string> ROLLING_A = { ".X.", ".X.", ".XX", ".X.", ".X.", "XX.", ".X." };
+const vector<string> ROLLING_B = { ".X.", ".X.", "XX.", ".X.", ".X.", ".XX", ".X." };
+const vector<string> PLUNGER_A = { ".X.", ".X.", ".X.", ".X.", ".X.", ".X.", "XXX" };
+const vector<string> PLUNGER_B = { ".X.", ".X.", ".X.", ".X.", ".X.", "XXX", ".X." };
+const vector<string> SQUIGGLY_A = { "X..", ".X.", "..X", ".X.", "X..", ".X.", "..X" };
+const vector<string> SQUIGGLY_B = { "..X", ".X.", "X..", ".X.", "..X", ".X.", "X.." };
 
 // ------------------------------------------------------------
 // Alien bombs: three types, at most one of each on screen
@@ -156,6 +288,15 @@ bool playerDying = false;
 int deathTimer = 0;
 int waveTimer = 0;           // counts down during the pause between waves
 
+// Animation
+int alienFrame = 0;          // 0 or 1, flips every time the formation steps
+int animTimer = 0;           // milliseconds, used to animate the bombs
+Vector2f alienExplosionPos;  // where the last alien was destroyed
+int alienExplosionTimer = 0;
+Vector2f ufoScorePos;        // where the UFO was hit, to show its points
+int ufoScoreValue = 0;
+int ufoScoreTimer = 0;
+
 // ------------------------------------------------------------
 // Small helpers
 // ------------------------------------------------------------
@@ -215,11 +356,29 @@ void killAlien(int i) {
     world.RemovePhysicsBody(aliens[i]);
     addScore(alienPoints[i]);
     alienKilledSound.play();
+
+    // Show a short explosion where the alien was
+    alienExplosionPos = aliens[i].getCenter();
+    alienExplosionTimer = 250;
 }
 
 void destroyBlock(int b) {
     blockAlive[b] = false;
     world.RemovePhysicsBody(shieldBlocks[b]);
+}
+
+// A shot or bomb blows a small hole in a shield: the block that was
+// hit plus the blocks directly above, below, left and right of it
+void damageShield(int hitBlock) {
+    Vector2f hitCenter = shieldBlocks[hitBlock].getCenter();
+    for (int b = 0; b < numBlocks; b++) {
+        if (blockAlive[b]) {
+            Vector2f offset = shieldBlocks[b].getCenter() - hitCenter;
+            if (abs(offset.x) + abs(offset.y) <= BLOCK_SIZE + 0.5f) {
+                destroyBlock(b);
+            }
+        }
+    }
 }
 
 void clearShotsAndUfo() {
@@ -242,7 +401,6 @@ void killPlayer() {
     playerDying = true;
     deathTimer = DEATH_TIME;
     lives--;
-    player.setFillColor(Color::Red);   // red = exploding
     for (int k = 0; k < NUM_BOMBS; k++) {
         bombActive[k] = false;
     }
@@ -267,7 +425,13 @@ void playerShotHit(PhysicsBodyCollisionResult& result) {
     }
 
     if (ufoActive && involves(result, ufo)) {
-        addScore(UFO_POINTS[shotsFired % 15]);
+        ufoScoreValue = UFO_POINTS[shotsFired % 15];
+        addScore(ufoScoreValue);
+
+        // Show the points where the UFO was for one second
+        ufoScorePos = ufo.getCenter();
+        ufoScoreTimer = 1000;
+
         ufoActive = false;
         shotActive = false;
         ufoHitSound.play();
@@ -276,7 +440,7 @@ void playerShotHit(PhysicsBodyCollisionResult& result) {
 
     for (int b = 0; b < numBlocks; b++) {
         if (blockAlive[b] && involves(result, shieldBlocks[b])) {
-            destroyBlock(b);
+            damageShield(b);
             shotActive = false;
             return;
         }
@@ -305,7 +469,7 @@ void bombHit(int k, PhysicsBodyCollisionResult& result) {
 
     for (int b = 0; b < numBlocks; b++) {
         if (blockAlive[b] && involves(result, shieldBlocks[b])) {
-            destroyBlock(b);
+            damageShield(b);
             bombActive[k] = false;
             return;
         }
@@ -316,9 +480,11 @@ void bombHit(int k, PhysicsBodyCollisionResult& result) {
 // Setup
 // ------------------------------------------------------------
 
+// The physics rectangles are the hitboxes. The cannon, aliens, bombs and
+// UFO are drawn with pixel art on top of them (see drawGame), so each
+// hitbox is the same size as its picture.
 void setupObjects() {
     player.setSize(Vector2f(39, 24));
-    player.setFillColor(Color::Green);
     player.setStatic(true);
     world.AddPhysicsBody(player);
 
@@ -327,10 +493,8 @@ void setupObjects() {
     playerShot.onCollision = playerShotHit;
     world.AddPhysicsBody(playerShot);
 
-    Color bombColors[NUM_BOMBS] = { Color::White, Color(255, 160, 0), Color(255, 80, 200) };
     for (int k = 0; k < NUM_BOMBS; k++) {
-        bombs[k].setSize(Vector2f(6, 18));
-        bombs[k].setFillColor(bombColors[k]);
+        bombs[k].setSize(Vector2f(9, 21));
         bombs[k].onCollision = [k](PhysicsBodyCollisionResult& result) {
             bombHit(k, result);
         };
@@ -338,7 +502,6 @@ void setupObjects() {
     }
 
     ufo.setSize(Vector2f(48, 21));
-    ufo.setFillColor(Color::Red);
     world.AddPhysicsBody(ufo);
 
     // Build the shield blocks from SHIELD_SHAPE. They get added to the
@@ -376,20 +539,17 @@ void startWave() {
         for (int col = 0; col < COLS; col++) {
             int i = row * COLS + col;
 
-            // Top row: squids, middle two: crabs, bottom two: octopuses
+            // Top row: small aliens, middle two: medium, bottom two: large
             if (row == 0) {
                 aliens[i].setSize(Vector2f(24, 24));
-                aliens[i].setFillColor(Color::Magenta);
                 alienPoints[i] = 30;
             }
             else if (row <= 2) {
                 aliens[i].setSize(Vector2f(33, 24));
-                aliens[i].setFillColor(Color::Cyan);
                 alienPoints[i] = 20;
             }
             else {
                 aliens[i].setSize(Vector2f(36, 24));
-                aliens[i].setFillColor(Color::Yellow);
                 alienPoints[i] = 10;
             }
 
@@ -427,8 +587,9 @@ void startNewGame(Difficulty chosen) {
     extraLifeGiven = false;
     playerDying = false;
     waveTimer = 0;
+    alienExplosionTimer = 0;
+    ufoScoreTimer = 0;
 
-    player.setFillColor(Color::Green);
     player.setCenter(Vector2f(50, PLAYER_Y));
 
     startWave();
@@ -475,7 +636,6 @@ void updateDeath(int deltaMS) {
     }
     else {
         // Cannon comes back on the left side
-        player.setFillColor(Color::Green);
         player.setCenter(Vector2f(50, PLAYER_Y));
     }
 }
@@ -504,6 +664,8 @@ void moveAliens(int deltaMS) {
             }
         }
     }
+
+    alienFrame = 1 - alienFrame;   // swap animation frame every step
 
     Vector2f step;
     if (hitEdge) {
@@ -673,6 +835,14 @@ void parkUnusedObjects() {
 }
 
 void updateGame(int deltaMS) {
+    animTimer += deltaMS;
+    if (alienExplosionTimer > 0) {
+        alienExplosionTimer -= deltaMS;
+    }
+    if (ufoScoreTimer > 0) {
+        ufoScoreTimer -= deltaMS;
+    }
+
     if (waveTimer > 0) {
         // Short pause between waves
         waveTimer -= deltaMS;
@@ -725,6 +895,52 @@ void drawText(RenderWindow& window, Font& font, string message, float x, float y
     window.draw(text);
 }
 
+// Draws a pixel-art picture centered on a point. Every 'X' in the
+// picture becomes a small square of the given color.
+void drawPixelArt(RenderWindow& window, const vector<string>& art, Vector2f center, Color color) {
+    float left = center.x - (float)art[0].size() * PIXEL / 2;
+    float top = center.y - (float)art.size() * PIXEL / 2;
+
+    VertexArray squares(Quads);   // 4 corners per square
+    for (int row = 0; row < (int)art.size(); row++) {
+        for (int col = 0; col < (int)art[row].size(); col++) {
+            if (art[row][col] == 'X') {
+                float x = left + col * PIXEL;
+                float y = top + row * PIXEL;
+                squares.append(Vertex(Vector2f(x, y), color));
+                squares.append(Vertex(Vector2f(x + PIXEL, y), color));
+                squares.append(Vertex(Vector2f(x + PIXEL, y + PIXEL), color));
+                squares.append(Vertex(Vector2f(x, y + PIXEL), color));
+            }
+        }
+    }
+    window.draw(squares);
+}
+
+// The picture for an alien, based on its row and the current frame
+const vector<string>& alienArt(int i) {
+    int row = i / COLS;
+    if (row == 0) {
+        return alienFrame == 0 ? SMALL_ALIEN_A : SMALL_ALIEN_B;
+    }
+    if (row <= 2) {
+        return alienFrame == 0 ? MEDIUM_ALIEN_A : MEDIUM_ALIEN_B;
+    }
+    return alienFrame == 0 ? LARGE_ALIEN_A : LARGE_ALIEN_B;
+}
+
+// The picture for a bomb. Bombs switch frames every 100 milliseconds.
+const vector<string>& bombArt(int type) {
+    bool firstFrame = (animTimer / 100) % 2 == 0;
+    if (type == ROLLING) {
+        return firstFrame ? ROLLING_A : ROLLING_B;
+    }
+    if (type == PLUNGER) {
+        return firstFrame ? PLUNGER_A : PLUNGER_B;
+    }
+    return firstFrame ? SQUIGGLY_A : SQUIGGLY_B;
+}
+
 void drawGame(RenderWindow& window, Font& font) {
     for (int b = 0; b < numBlocks; b++) {
         if (blockAlive[b]) {
@@ -733,22 +949,34 @@ void drawGame(RenderWindow& window, Font& font) {
     }
     for (int i = 0; i < NUM_ALIENS; i++) {
         if (alienAlive[i]) {
-            window.draw(aliens[i]);
+            drawPixelArt(window, alienArt(i), aliens[i].getCenter(), Color::White);
         }
+    }
+    if (alienExplosionTimer > 0) {
+        drawPixelArt(window, ALIEN_EXPLOSION, alienExplosionPos, Color::White);
     }
     for (int k = 0; k < NUM_BOMBS; k++) {
         if (bombActive[k]) {
-            window.draw(bombs[k]);
+            drawPixelArt(window, bombArt(k), bombs[k].getCenter(), Color::White);
         }
     }
     if (shotActive) {
         window.draw(playerShot);
     }
     if (ufoActive) {
-        window.draw(ufo);
+        drawPixelArt(window, UFO_ART, ufo.getCenter(), Color::Red);
     }
-    if (lives > 0 || playerDying) {
-        window.draw(player);
+    if (ufoScoreTimer > 0) {
+        drawText(window, font, to_string(ufoScoreValue), ufoScorePos.x, ufoScorePos.y - 12, 22, Color::Red, true);
+    }
+
+    if (playerDying) {
+        // Flicker between two explosion pictures
+        bool firstFrame = (deathTimer / 100) % 2 == 0;
+        drawPixelArt(window, firstFrame ? CANNON_EXPLOSION_A : CANNON_EXPLOSION_B, player.getCenter(), Color::Green);
+    }
+    else if (lives > 0) {
+        drawPixelArt(window, CANNON, player.getCenter(), Color::Green);
     }
 
     RectangleShape ground(Vector2f(SCREEN_W, 2));
@@ -765,10 +993,7 @@ void drawGame(RenderWindow& window, Font& font) {
     // Lives: a number plus a cannon icon for each spare life
     drawText(window, font, to_string(lives), 20, GROUND_Y + 10, 26, Color::White);
     for (int i = 0; i < lives - 1; i++) {
-        RectangleShape icon(Vector2f(39, 24));
-        icon.setFillColor(Color::Green);
-        icon.setPosition(60.0f + i * 50, GROUND_Y + 16);
-        window.draw(icon);
+        drawPixelArt(window, CANNON, Vector2f(80.0f + i * 50, GROUND_Y + 28), Color::Green);
     }
 
     if (waveTimer > 0) {
@@ -777,17 +1002,25 @@ void drawGame(RenderWindow& window, Font& font) {
 }
 
 void drawMenu(RenderWindow& window, Font& font) {
-    drawText(window, font, "SPACE INVADERS", SCREEN_W / 2, 120, 56, Color::White, true);
-    drawText(window, font, "HI-SCORE  " + to_string(highScore), SCREEN_W / 2, 200, 24, Color::White, true);
+    drawText(window, font, "SPACE INVADERS", SCREEN_W / 2, 100, 56, Color::White, true);
+    drawText(window, font, "HI-SCORE  " + to_string(highScore), SCREEN_W / 2, 180, 24, Color::White, true);
 
-    drawText(window, font, "Choose a difficulty:", SCREEN_W / 2, 280, 28, Color::White, true);
-    drawText(window, font, "1  -  EASY", SCREEN_W / 2, 330, 28, Color::Green, true);
-    drawText(window, font, "2  -  NORMAL", SCREEN_W / 2, 370, 28, Color::Yellow, true);
-    drawText(window, font, "3  -  HARD", SCREEN_W / 2, 410, 28, Color::Red, true);
+    drawText(window, font, "Choose a difficulty:", SCREEN_W / 2, 240, 28, Color::White, true);
+    drawText(window, font, "1  -  EASY", SCREEN_W / 2, 285, 28, Color::Green, true);
+    drawText(window, font, "2  -  NORMAL", SCREEN_W / 2, 325, 28, Color::Yellow, true);
+    drawText(window, font, "3  -  HARD", SCREEN_W / 2, 365, 28, Color::Red, true);
 
-    drawText(window, font, "Magenta = 30 pts    Cyan = 20 pts    Yellow = 10 pts", SCREEN_W / 2, 500, 18, Color::White, true);
-    drawText(window, font, "Red UFO = 50 to 300 pts", SCREEN_W / 2, 530, 18, Color::White, true);
-    drawText(window, font, "Arrow keys to move, Space to shoot", SCREEN_W / 2, 600, 18, Color(180, 180, 180), true);
+    // Score table: each enemy's picture next to its points
+    drawPixelArt(window, UFO_ART, Vector2f(260, 460), Color::Red);
+    drawText(window, font, "=  50 - 300 POINTS", 300, 447, 22, Color::White);
+    drawPixelArt(window, SMALL_ALIEN_A, Vector2f(260, 505), Color::White);
+    drawText(window, font, "=  30 POINTS", 300, 492, 22, Color::White);
+    drawPixelArt(window, MEDIUM_ALIEN_A, Vector2f(260, 550), Color::White);
+    drawText(window, font, "=  20 POINTS", 300, 537, 22, Color::White);
+    drawPixelArt(window, LARGE_ALIEN_A, Vector2f(260, 595), Color::White);
+    drawText(window, font, "=  10 POINTS", 300, 582, 22, Color::White);
+
+    drawText(window, font, "Arrow keys to move, Space to shoot", SCREEN_W / 2, 670, 18, Color(180, 180, 180), true);
 }
 
 // ------------------------------------------------------------
@@ -798,6 +1031,7 @@ int main()
 {
     RenderWindow window(VideoMode(SCREEN_W, SCREEN_H), "Space Invaders");
     window.setFramerateLimit(60);
+    window.setKeyRepeatEnabled(false);   // holding Space fires only once
 
     Font font;
     if (!font.loadFromFile("LiberationSans-Regular.ttf")) {
@@ -843,6 +1077,13 @@ int main()
             if (state == PLAYING) {
                 updateGame(deltaMS);
             }
+            else {
+                // Keep the physics world running on the menu and game over
+                // screens so it finishes removing anything destroyed on the
+                // last frame. Otherwise that object could be missing from
+                // the world in the next game.
+                world.UpdatePhysics(deltaMS);
+            }
         }
 
         window.clear(Color::Black);
@@ -852,6 +1093,11 @@ int main()
         else {
             drawGame(window, font);
             if (state == GAME_OVER) {
+                // Dark band behind the text so it is readable over the aliens
+                RectangleShape band(Vector2f(SCREEN_W, 140));
+                band.setPosition(0, 315);
+                band.setFillColor(Color(0, 0, 0, 210));
+                window.draw(band);
                 drawText(window, font, "GAME OVER", SCREEN_W / 2, 330, 56, Color::Red, true);
                 drawText(window, font, "Press ENTER to return to the menu", SCREEN_W / 2, 410, 22, Color::White, true);
             }
